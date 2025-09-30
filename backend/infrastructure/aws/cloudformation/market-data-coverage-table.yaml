@@ -1,0 +1,54 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'DynamoDB table for tracking market data coverage by ticker'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+    Description: Environment name for resource naming
+
+  ProjectName:
+    Type: String
+    Default: llm-investing-coach
+    Description: Project name for resource naming
+
+Resources:
+  # Market Data Coverage Table - tracks ingested date ranges per ticker
+  MarketDataCoverageTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-${Environment}-market-data-coverage'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: ticker
+          AttributeType: S
+      KeySchema:
+        - AttributeName: ticker
+          KeyType: HASH
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Component
+          Value: market-data-coverage
+
+Outputs:
+  MarketDataCoverageTable:
+    Description: 'Market Data Coverage Table Name'
+    Value: !Ref MarketDataCoverageTable
+    Export:
+      Name: !Sub '${AWS::StackName}-MarketDataCoverageTable'
+
+  MarketDataCoverageTableArn:
+    Description: 'Market Data Coverage Table ARN'
+    Value: !GetAtt MarketDataCoverageTable.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-MarketDataCoverageTableArn'

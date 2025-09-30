@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+
+# Production builds
+build/
+dist/
+
+# Cache directories
+.cache/
+
+# Generated files
+coverage/
+*.tsbuildinfo
+
+# Config files that don't need linting
+*.config.js
+*.config.ts
+public/
+
+# Service worker
+public/sw.js
+public/workbox-*.js
+
+# Test coverage
+coverage/
+
+# IDE files
+.vscode/
+.idea/

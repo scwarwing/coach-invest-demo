@@ -1,0 +1,133 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Synthetic Portfolio Lambda Function and Infrastructure'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+    Description: Environment name
+  
+  ProjectName:
+    Type: String
+    Default: llm-investing-coach
+    Description: Project name
+  
+  LayerArn:
+    Type: String
+    Description: ARN of the shared Lambda layer
+    Default: arn:aws:lambda:us-east-1:186165464766:layer:performance-analytics-shared:52
+
+Resources:
+  # IAM Role for Lambda Function
+  SyntheticPortfolioLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-${Environment}-synthetic-portfolio-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: DynamoDBAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                Resource:
+                  - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ProjectName}-${Environment}-*'
+                  - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ProjectName}-${Environment}-*/index/*'
+
+  # Note: DynamoDB tables are managed in a separate stack
+
+  # Lambda Function
+  SyntheticPortfolioLambdaFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-synthetic-portfolio'
+      Runtime: python3.13
+      Handler: lambda_function.lambda_handler
+      Role: !GetAtt SyntheticPortfolioLambdaRole.Arn
+      Timeout: 30
+      MemorySize: 512
+      Layers:
+        - !Ref LayerArn
+      Environment:
+        Variables:
+          ENVIRONMENT: !Ref Environment
+          PROJECT_NAME: !Ref ProjectName
+          DEPLOYMENT_REGION: !Ref AWS::Region
+      Code:
+        ZipFile: |
+          """
+          Placeholder Lambda function code.
+          This will be updated with the actual deployment package.
+          """
+          import json
+          
+          def lambda_handler(event, context):
+              return {
+                  'statusCode': 200,
+                  'body': json.dumps({
+                      'message': 'Synthetic Portfolio Lambda function deployed successfully',
+                      'environment': context.function_name
+                  })
+              }
+      Description: !Sub 'Synthetic Portfolio API for ${Environment} environment'
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Component
+          Value: synthetic-portfolio
+
+  # Lambda Function Log Group
+  SyntheticPortfolioLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ProjectName}-${Environment}-synthetic-portfolio'
+      RetentionInDays: 14
+
+Outputs:
+  SyntheticPortfolioLambdaArn:
+    Description: ARN of the Synthetic Portfolio Lambda function
+    Value: !GetAtt SyntheticPortfolioLambdaFunction.Arn
+    Export:
+      Name: !Sub '${ProjectName}-${Environment}-synthetic-portfolio-lambda-arn'
+
+  SyntheticPortfolioLambdaName:
+    Description: Name of the Synthetic Portfolio Lambda function
+    Value: !Ref SyntheticPortfolioLambdaFunction
+    Export:
+      Name: !Sub '${ProjectName}-${Environment}-synthetic-portfolio-lambda-name'
+
+  SyntheticPortfoliosTableName:
+    Description: Name of the Synthetic Portfolios DynamoDB table
+    Value: !Sub '${ProjectName}-${Environment}-synthetic-portfolios'
+    Export:
+      Name: !Sub '${ProjectName}-${Environment}-synthetic-portfolios-table'
+
+  SyntheticPortfolioSnapshotsTableName:
+    Description: Name of the Synthetic Portfolio Snapshots DynamoDB table
+    Value: !Sub '${ProjectName}-${Environment}-synthetic-portfolio-snapshots'
+    Export:
+      Name: !Sub '${ProjectName}-${Environment}-synthetic-portfolio-snapshots-table'
+
+  SyntheticPortfolioRoleArn:
+    Description: ARN of the Synthetic Portfolio Lambda execution role
+    Value: !GetAtt SyntheticPortfolioLambdaRole.Arn
+    Export:
+      Name: !Sub '${ProjectName}-${Environment}-synthetic-portfolio-role-arn'

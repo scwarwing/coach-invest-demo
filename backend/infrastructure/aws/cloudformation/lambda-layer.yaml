@@ -1,0 +1,61 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Lambda Layer for yfinance and other Python dependencies'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+    Description: Environment name for resource naming
+
+  ProjectName:
+    Type: String
+    Default: llm-investing-coach
+    Description: Project name for resource naming
+
+Resources:
+  # Lambda Layer for Python dependencies
+  PythonDependenciesLayer:
+    Type: AWS::Lambda::LayerVersion
+    Properties:
+      LayerName: !Sub '${ProjectName}-${Environment}-python-dependencies'
+      Description: 'Python dependencies including yfinance, pandas, numpy'
+      Content:
+        S3Bucket: !Ref DependenciesS3Bucket
+        S3Key: 'lambda-layers/python-dependencies.zip'
+      CompatibleRuntimes:
+        - python3.11
+        - python3.10
+        - python3.9
+      CompatibleArchitectures:
+        - x86_64
+
+  # S3 Bucket for storing layer content
+  DependenciesS3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${ProjectName}-${Environment}-lambda-dependencies-${AWS::AccountId}'
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+Outputs:
+  PythonDependenciesLayerArn:
+    Description: 'Python Dependencies Lambda Layer ARN'
+    Value: !Ref PythonDependenciesLayer
+    Export:
+      Name: !Sub '${AWS::StackName}-PythonDependenciesLayerArn'
+
+  DependenciesS3BucketName:
+    Description: 'S3 Bucket for Lambda dependencies'
+    Value: !Ref DependenciesS3Bucket
+    Export:
+      Name: !Sub '${AWS::StackName}-DependenciesS3Bucket'

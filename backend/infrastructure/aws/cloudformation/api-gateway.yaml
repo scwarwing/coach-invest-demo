@@ -1,0 +1,525 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'REST API Gateway for LLM Investing Coach Lambda Functions'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    Description: Environment name (dev, staging, prod)
+  
+  AccountId:
+    Type: String
+    Description: AWS Account ID
+    Default: '186165464766'
+
+Resources:
+  # REST API Gateway (not HTTP API)
+  InvestingCoachApi:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub 'llm-investing-coach-${Environment}-rest-api'
+      Description: 'REST API Gateway for LLM Investing Coach Lambda Functions'
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+      Policy:
+        Statement:
+          - Effect: Allow
+            Principal: '*'
+            Action: 'execute-api:Invoke'
+            Resource: '*'
+
+  # REST API Gateway Request Validator
+  RequestValidator:
+    Type: AWS::ApiGateway::RequestValidator
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      Name: !Sub '${Environment}-request-validator'
+      ValidateRequestBody: true
+      ValidateRequestParameters: true
+
+  # REST API Gateway Models
+  ErrorResponseModel:
+    Type: AWS::ApiGateway::Model
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      ContentType: 'application/json'
+      Name: 'ErrorResponse'
+      Schema:
+        $schema: 'http://json-schema.org/draft-04/schema#'
+        title: 'Error Response'
+        type: 'object'
+        properties:
+          success:
+            type: 'boolean'
+          error:
+            type: 'string'
+          message:
+            type: 'string'
+
+  SuccessResponseModel:
+    Type: AWS::ApiGateway::Model
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      ContentType: 'application/json'
+      Name: 'SuccessResponse'
+      Schema:
+        $schema: 'http://json-schema.org/draft-04/schema#'
+        title: 'Success Response'
+        type: 'object'
+        properties:
+          success:
+            type: 'boolean'
+          data:
+            type: 'object'
+          message:
+            type: 'string'
+
+  # Health Resource
+  HealthResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      ParentId: !GetAtt InvestingCoachApi.RootResourceId
+      PathPart: health
+
+  # Health GET Method
+  HealthGetMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref HealthResource
+      HttpMethod: GET
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:aws:lambda:${AWS::Region}:${AccountId}:function:llm-investing-coach-${Environment}-demo-pipeline/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Health OPTIONS Method
+  HealthOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref HealthResource
+      HttpMethod: OPTIONS
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+            ResponseTemplates:
+              application/json: ''
+        PassthroughBehavior: WHEN_NO_MATCH
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Demo Resource
+  DemoResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      ParentId: !GetAtt InvestingCoachApi.RootResourceId
+      PathPart: demo
+
+  # Demo POST Method (Run Full Demo Pipeline)
+  DemoPostMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref DemoResource
+      HttpMethod: POST
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:aws:lambda:${AWS::Region}:${AccountId}:function:llm-investing-coach-${Environment}-demo-pipeline/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Demo OPTIONS Method
+  DemoOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref DemoResource
+      HttpMethod: OPTIONS
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+            ResponseTemplates:
+              application/json: ''
+        PassthroughBehavior: WHEN_NO_MATCH
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Portfolios Resource
+  PortfoliosResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      ParentId: !GetAtt InvestingCoachApi.RootResourceId
+      PathPart: portfolios
+
+  # Portfolios GET Method (Get Portfolio Snapshots)
+  PortfoliosGetMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref PortfoliosResource
+      HttpMethod: GET
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:aws:lambda:${AWS::Region}:${AccountId}:function:llm-investing-coach-${Environment}-portfolio-pipeline/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Portfolios POST Method (Process Portfolio Snapshots)
+  PortfoliosPostMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref PortfoliosResource
+      HttpMethod: POST
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:aws:lambda:${AWS::Region}:${AccountId}:function:llm-investing-coach-${Environment}-portfolio-pipeline/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Portfolios OPTIONS Method
+  PortfoliosOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref PortfoliosResource
+      HttpMethod: OPTIONS
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+            ResponseTemplates:
+              application/json: ''
+        PassthroughBehavior: WHEN_NO_MATCH
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Market Data Resource
+  MarketDataResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      ParentId: !GetAtt InvestingCoachApi.RootResourceId
+      PathPart: market
+
+  # Market Data GET Method (Get Market Data)
+  MarketDataGetMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref MarketDataResource
+      HttpMethod: GET
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:aws:lambda:${AWS::Region}:${AccountId}:function:llm-investing-coach-${Environment}-market-data-service/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Market Data OPTIONS Method
+  MarketDataOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref MarketDataResource
+      HttpMethod: OPTIONS
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'GET,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+            ResponseTemplates:
+              application/json: ''
+        PassthroughBehavior: WHEN_NO_MATCH
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Positions Resource
+  PositionsResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      ParentId: !GetAtt InvestingCoachApi.RootResourceId
+      PathPart: positions
+
+  # Positions GET Method (Get Position Data)
+  PositionsGetMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref PositionsResource
+      HttpMethod: GET
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:aws:lambda:${AWS::Region}:${AccountId}:function:llm-investing-coach-${Environment}-position-pipeline/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Positions OPTIONS Method
+  PositionsOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref PositionsResource
+      HttpMethod: OPTIONS
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'GET,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+            ResponseTemplates:
+              application/json: ''
+        PassthroughBehavior: WHEN_NO_MATCH
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Synthetic Portfolios Resource
+  SyntheticPortfoliosResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      ParentId: !GetAtt InvestingCoachApi.RootResourceId
+      PathPart: synthetic
+
+  # Synthetic Portfolios GET Method (Get Synthetic Portfolio Data)
+  SyntheticPortfoliosGetMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref SyntheticPortfoliosResource
+      HttpMethod: GET
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/arn:aws:lambda:${AWS::Region}:${AccountId}:function:llm-investing-coach-${Environment}-synthetic-portfolio-pipeline/invocations'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Synthetic Portfolios OPTIONS Method
+  SyntheticPortfoliosOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      AuthorizationType: NONE
+      RestApiId: !Ref InvestingCoachApi
+      ResourceId: !Ref SyntheticPortfoliosResource
+      HttpMethod: OPTIONS
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'GET,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+            ResponseTemplates:
+              application/json: ''
+        PassthroughBehavior: WHEN_NO_MATCH
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Lambda Permissions for API Gateway
+  DemoPipelineLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Sub 'llm-investing-coach-${Environment}-demo-pipeline'
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AccountId}:${InvestingCoachApi}/*/*'
+
+  PortfolioPipelineLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Sub 'llm-investing-coach-${Environment}-portfolio-pipeline'
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AccountId}:${InvestingCoachApi}/*/*'
+
+  MarketDataServiceLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Sub 'llm-investing-coach-${Environment}-market-data-service'
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AccountId}:${InvestingCoachApi}/*/*'
+
+  PositionPipelineLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Sub 'llm-investing-coach-${Environment}-position-pipeline'
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AccountId}:${InvestingCoachApi}/*/*'
+
+  SyntheticPortfolioPipelineLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Sub 'llm-investing-coach-${Environment}-synthetic-portfolio-pipeline'
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub 'arn:aws:execute-api:${AWS::Region}:${AccountId}:${InvestingCoachApi}/*/*'
+
+  # API Gateway Deployment
+  ApiDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - HealthGetMethod
+      - HealthOptionsMethod
+      - DemoPostMethod
+      - DemoOptionsMethod
+      - PortfoliosGetMethod
+      - PortfoliosPostMethod
+      - PortfoliosOptionsMethod
+      - MarketDataGetMethod
+      - MarketDataOptionsMethod
+      - PositionsGetMethod
+      - PositionsOptionsMethod
+      - SyntheticPortfoliosGetMethod
+      - SyntheticPortfoliosOptionsMethod
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      Description: 'API Deployment for LLM Investing Coach'
+
+  # API Gateway Stage
+  ApiStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref InvestingCoachApi
+      DeploymentId: !Ref ApiDeployment
+      StageName: !Ref Environment
+      Description: !Sub 'API Stage for ${Environment} environment'
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          LoggingLevel: INFO
+          DataTraceEnabled: true
+          MetricsEnabled: true
+
+Outputs:
+  ApiGatewayUrl:
+    Description: 'API Gateway URL'
+    Value: !Sub 'https://${InvestingCoachApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}'
+    Export:
+      Name: !Sub '${AWS::StackName}-ApiGatewayUrl'
+
+  ApiGatewayId:
+    Description: 'API Gateway ID'
+    Value: !Ref InvestingCoachApi
+    Export:
+      Name: !Sub '${AWS::StackName}-ApiGatewayId'
+
+  HealthEndpoint:
+    Description: 'Health Check Endpoint'
+    Value: !Sub 'https://${InvestingCoachApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/health'
+
+  DemoEndpoint:
+    Description: 'Demo Pipeline Endpoint'
+    Value: !Sub 'https://${InvestingCoachApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/demo'
+
+  PortfoliosEndpoint:
+    Description: 'Portfolios Endpoint'
+    Value: !Sub 'https://${InvestingCoachApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/portfolios'
+
+  MarketDataEndpoint:
+    Description: 'Market Data Endpoint'
+    Value: !Sub 'https://${InvestingCoachApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/market'
+
+  PositionsEndpoint:
+    Description: 'Positions Endpoint'
+    Value: !Sub 'https://${InvestingCoachApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/positions'
+
+  SyntheticPortfoliosEndpoint:
+    Description: 'Synthetic Portfolios Endpoint'
+    Value: !Sub 'https://${InvestingCoachApi}.execute-api.${AWS::Region}.amazonaws.com/${Environment}/synthetic'

@@ -1,0 +1,975 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'Lambda functions and API Gateway for Performance Analytics feature'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+    Description: Environment name for resource naming
+
+  ProjectName:
+    Type: String
+    Default: llm-investing-coach
+    Description: Project name for resource naming
+
+  DynamoDBStackName:
+    Type: String
+    Description: Name of the DynamoDB CloudFormation stack to import table names
+
+  AWSAccountId:
+    Type: String
+    Default: '${AWS::AccountId}'
+    Description: AWS Account ID for resource ARNs
+
+Resources:
+  # Enhanced IAM Role for Lambda Functions with comprehensive permissions
+  LambdaExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub '${ProjectName}-${Environment}-lambda-execution-role'
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+        - arn:aws:iam::aws:policy/AWSXRayDaemonWriteAccess
+      Policies:
+        - PolicyName: DynamoDBAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - dynamodb:GetItem
+                  - dynamodb:PutItem
+                  - dynamodb:UpdateItem
+                  - dynamodb:DeleteItem
+                  - dynamodb:Query
+                  - dynamodb:Scan
+                  - dynamodb:BatchGetItem
+                  - dynamodb:BatchWriteItem
+                  - dynamodb:DescribeTable
+                  - dynamodb:DescribeTimeToLive
+                Resource:
+                  - !Sub 
+                    - '${TableArn}'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-PortfolioSnapshotsTableArn'
+                  - !Sub 
+                    - '${TableArn}/index/*'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-PortfolioSnapshotsTableArn'
+                  - !Sub 
+                    - '${TableArn}'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-SyntheticPortfoliosTableArn'
+                  - !Sub 
+                    - '${TableArn}/index/*'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-SyntheticPortfoliosTableArn'
+                  - !Sub 
+                    - '${TableArn}'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-SyntheticPortfolioSnapshotsTableArn'
+                  - !Sub 
+                    - '${TableArn}/index/*'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-SyntheticPortfolioSnapshotsTableArn'
+                  - !Sub 
+                    - '${TableArn}'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-MarketDataTableArn'
+                  - !Sub 
+                    - '${TableArn}/index/*'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-MarketDataTableArn'
+                  - !Sub 
+                    - '${TableArn}'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-BehavioralAttributionTableArn'
+                  - !Sub 
+                    - '${TableArn}/index/*'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-BehavioralAttributionTableArn'
+                  - !Sub 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${ProjectName}-${Environment}-market-data-coverage'
+                  - !Sub 
+                    - '${TableArn}'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-TransactionTableArn'
+                  - !Sub 
+                    - '${TableArn}/index/*'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-TransactionTableArn'
+                  - !Sub 
+                    - '${TableArn}'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-PositionSnapshotTableArn'
+                  - !Sub 
+                    - '${TableArn}/index/*'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-PositionSnapshotTableArn'
+                  - !Sub 
+                    - '${TableArn}'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-PortfolioSnapshotTableArn'
+                  - !Sub 
+                    - '${TableArn}/index/*'
+                    - TableArn: 
+                        Fn::ImportValue: !Sub '${DynamoDBStackName}-PortfolioSnapshotTableArn'
+        - PolicyName: BedrockAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                  - bedrock:ListFoundationModels
+                  - bedrock:GetFoundationModel
+                Resource: 
+                  - arn:aws:bedrock:*::foundation-model/anthropic.claude-3-sonnet-20240229-v1:0
+                  - arn:aws:bedrock:*::foundation-model/anthropic.claude-3-haiku-20240307-v1:0
+                  - arn:aws:bedrock:*::foundation-model/anthropic.claude-3-5-sonnet-20240620-v1:0
+        - PolicyName: CloudWatchEnhancedAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - cloudwatch:PutMetricData
+                  - cloudwatch:GetMetricStatistics
+                  - cloudwatch:ListMetrics
+                  - logs:CreateLogGroup
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                  - logs:DescribeLogGroups
+                  - logs:DescribeLogStreams
+                Resource: '*'
+        - PolicyName: ParameterStoreAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ssm:GetParameter
+                  - ssm:GetParameters
+                  - ssm:GetParametersByPath
+                Resource: 
+                  - !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/${ProjectName}/${Environment}/*'
+        - PolicyName: SecretsManagerAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                  - secretsmanager:DescribeSecret
+                Resource: 
+                  - !Sub 'arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${ProjectName}/${Environment}/*'
+        - PolicyName: LambdaInvokeAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - lambda:InvokeFunction
+                Resource: 
+                  - !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${ProjectName}-${Environment}-*'
+
+  # Active Weight Analytics Lambda Function with enhanced configuration
+  ActiveWeightAnalyticsFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-active-weight-analytics'
+      Runtime: python3.13
+      Handler: active_weight_analytics.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          # Placeholder code - will be replaced during deployment
+          def lambda_handler(event, context):
+              return {'statusCode': 200, 'body': 'Function not yet deployed'}
+      Environment:
+        Variables:
+          PORTFOLIO_SNAPSHOTS_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-PortfolioSnapshotsTable'
+          SYNTHETIC_PORTFOLIOS_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-SyntheticPortfoliosTable'
+          SYNTHETIC_SNAPSHOTS_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-SyntheticPortfolioSnapshotsTable'
+          ENVIRONMENT: !Ref Environment
+          LOG_LEVEL: 'INFO'
+          POWERTOOLS_SERVICE_NAME: 'active-weight-analytics'
+          POWERTOOLS_METRICS_NAMESPACE: 'PerformanceAnalytics'
+          AWS_LAMBDA_EXEC_WRAPPER: '/opt/python/lambda_insights'
+      Timeout: 300
+      MemorySize: 1024
+      DeadLetterQueue:
+        TargetArn: !GetAtt ActiveWeightDLQ.Arn
+      TracingConfig:
+        Mode: Active
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Component
+          Value: performance-analytics
+        - Key: Function
+          Value: active-weight-analytics
+
+  # Dead Letter Queue for Active Weight Analytics
+  ActiveWeightDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${ProjectName}-${Environment}-active-weight-dlq'
+      MessageRetentionPeriod: 1209600  # 14 days
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # Synthetic Portfolio Lambda Function
+  SyntheticPortfolioFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-synthetic-portfolio'
+      Runtime: python3.13
+      Handler: synthetic_portfolio.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          # Placeholder code - will be replaced during deployment
+          def lambda_handler(event, context):
+              return {'statusCode': 200, 'body': 'Function not yet deployed'}
+
+      Environment:
+        Variables:
+          SYNTHETIC_PORTFOLIOS_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-SyntheticPortfoliosTable'
+          SYNTHETIC_SNAPSHOTS_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-SyntheticPortfolioSnapshotsTable'
+          MARKET_DATA_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-MarketDataTable'
+          BEDROCK_MODEL_ID: 'anthropic.claude-3-sonnet-20240229-v1:0'
+          ENVIRONMENT: !Ref Environment
+      Timeout: 300
+      MemorySize: 512
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Component
+          Value: performance-analytics
+
+  # Behavioral Attribution Lambda Function
+  BehavioralAttributionFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-behavioral-attribution'
+      Runtime: python3.13
+      Handler: behavioral_attribution.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          # Placeholder code - will be replaced during deployment
+          def lambda_handler(event, context):
+              return {'statusCode': 200, 'body': 'Function not yet deployed'}
+      Environment:
+        Variables:
+          BEHAVIORAL_ATTRIBUTION_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-BehavioralAttributionTable'
+          PORTFOLIO_SNAPSHOTS_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-PortfolioSnapshotsTable'
+          ENVIRONMENT: !Ref Environment
+      Timeout: 300
+      MemorySize: 512
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Component
+          Value: performance-analytics
+
+  # AI Active Weight Insights Lambda Function
+  AIActiveWeightInsightsFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-ai-active-insights'
+      Runtime: python3.13
+      Handler: ai_active_insights.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          # Placeholder code - will be replaced during deployment
+          def lambda_handler(event, context):
+              return {'statusCode': 200, 'body': 'Function not yet deployed'}
+      Environment:
+        Variables:
+          BEDROCK_MODEL_ID: 'anthropic.claude-3-sonnet-20240229-v1:0'
+          ENVIRONMENT: !Ref Environment
+      Timeout: 300
+      MemorySize: 512
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Component
+          Value: performance-analytics
+
+  # Market Data Service Lambda Function
+  MarketDataServiceFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-market-data-service'
+      Runtime: python3.13
+      Handler: market_data_service.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          # Placeholder code - will be replaced during deployment
+          def lambda_handler(event, context):
+              return {'statusCode': 200, 'body': 'Function not yet deployed'}
+      Environment:
+        Variables:
+          MARKET_DATA_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-MarketDataTable'
+          ENVIRONMENT: !Ref Environment
+      Layers:
+        - !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:layer:yfinance-custom-layer-yfin-only:1'
+      Timeout: 300
+      MemorySize: 1024
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Component
+          Value: market-data
+
+  # Position Pipeline Lambda Function
+  PositionPipelineFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub '${ProjectName}-${Environment}-position-pipeline'
+      Runtime: python3.13
+      Handler: position_pipeline_handler.lambda_handler
+      Role: !GetAtt LambdaExecutionRole.Arn
+      Code:
+        ZipFile: |
+          # Placeholder code - will be replaced during deployment
+          def lambda_handler(event, context):
+              return {'statusCode': 200, 'body': 'Function not yet deployed'}
+      Environment:
+        Variables:
+          TRANSACTION_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-TransactionTable'
+          POSITION_SNAPSHOT_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-PositionSnapshotTable'
+          MARKET_DATA_TABLE: 
+            Fn::ImportValue: !Sub '${DynamoDBStackName}-MarketDataTable'
+          ENVIRONMENT: !Ref Environment
+          LOG_LEVEL: 'INFO'
+          POWERTOOLS_SERVICE_NAME: 'position-pipeline'
+          POWERTOOLS_METRICS_NAMESPACE: 'PositionTracking'
+      # Layers:
+      #   - !Sub 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:layer:performance-analytics-shared:1'
+      Timeout: 900  # 15 minutes for processing large transaction series
+      MemorySize: 2048  # Higher memory for processing multiple positions
+      DeadLetterQueue:
+        TargetArn: !GetAtt PositionPipelineDLQ.Arn
+      TracingConfig:
+        Mode: Active
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Component
+          Value: position-tracking
+        - Key: Function
+          Value: position-pipeline
+
+  # Dead Letter Queue for Position Pipeline
+  PositionPipelineDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${ProjectName}-${Environment}-position-pipeline-dlq'
+      MessageRetentionPeriod: 1209600  # 14 days
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # API Gateway REST API with enhanced configuration
+  PerformanceAnalyticsAPI:
+    Type: AWS::ApiGateway::RestApi
+    Properties:
+      Name: !Sub '${ProjectName}-${Environment}-performance-analytics-api'
+      Description: 'API for Performance Analytics Lambda functions with authentication and monitoring'
+      EndpointConfiguration:
+        Types:
+          - REGIONAL
+      Policy:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal: '*'
+            Action: 'execute-api:Invoke'
+            Resource: '*'
+            Condition:
+              IpAddress:
+                aws:SourceIp: 
+                  - "0.0.0.0/0"  # Allow all IPs for development - restrict in production
+      BinaryMediaTypes:
+        - 'application/octet-stream'
+        - 'application/pdf'
+      MinimumCompressionSize: 1024
+
+  # API Gateway Request Validator
+  APIRequestValidator:
+    Type: AWS::ApiGateway::RequestValidator
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      Name: !Sub '${ProjectName}-${Environment}-request-validator'
+      ValidateRequestBody: true
+      ValidateRequestParameters: true
+
+  # API Gateway Models for request/response validation
+  AnalyticsRequestModel:
+    Type: AWS::ApiGateway::Model
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ContentType: 'application/json'
+      Name: 'AnalyticsRequest'
+      Schema:
+        $schema: 'http://json-schema.org/draft-04/schema#'
+        title: 'Analytics Request Schema'
+        type: 'object'
+        properties:
+          action:
+            type: 'string'
+            enum: ['calculate_metrics', 'tracking_error', 'history', 'alerts']
+          portfolio_id:
+            type: 'string'
+            minLength: 1
+          user_id:
+            type: 'string'
+            minLength: 1
+          benchmark_id:
+            type: 'string'
+          trading_date:
+            type: 'string'
+            pattern: '^\d{4}-\d{2}-\d{2}$'
+          period_days:
+            type: 'integer'
+            minimum: 1
+            maximum: 1000
+        required: ['action', 'portfolio_id', 'user_id']
+
+  # API Gateway Usage Plan for rate limiting
+  APIUsagePlan:
+    Type: AWS::ApiGateway::UsagePlan
+    DependsOn: APIStage
+    Properties:
+      UsagePlanName: !Sub '${ProjectName}-${Environment}-usage-plan'
+      Description: 'Usage plan for Performance Analytics API'
+      ApiStages:
+        - ApiId: !Ref PerformanceAnalyticsAPI
+          Stage: !Ref APIStage
+      Throttle:
+        BurstLimit: 100
+        RateLimit: 50
+      Quota:
+        Limit: 10000
+        Period: DAY
+
+  # API Gateway Deployment with enhanced configuration
+  APIDeployment:
+    Type: AWS::ApiGateway::Deployment
+    DependsOn:
+      - ActiveWeightAnalyticsMethod
+      - SyntheticPortfolioMethod
+      - BehavioralAttributionMethod
+      - AIInsightsMethod
+      - PositionPipelineMethod
+      - APIGatewayAccount
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+
+  # API Gateway Stage
+  APIStage:
+    Type: AWS::ApiGateway::Stage
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      DeploymentId: !Ref APIDeployment
+      StageName: !Ref Environment
+      Description: !Sub 'Performance Analytics API ${Environment} stage'
+      CacheClusterEnabled: true
+      CacheClusterSize: '0.5'
+      MethodSettings:
+        - ResourcePath: '/*'
+          HttpMethod: '*'
+          LoggingLevel: INFO
+          DataTraceEnabled: true
+          MetricsEnabled: true
+          ThrottlingBurstLimit: 100
+          ThrottlingRateLimit: 50
+          CachingEnabled: true
+          CacheTtlInSeconds: 300
+      AccessLogSetting:
+        DestinationArn: !GetAtt APIGatewayLogGroup.Arn
+        Format: >
+          {
+            "requestId": "$context.requestId",
+            "ip": "$context.identity.sourceIp",
+            "caller": "$context.identity.caller",
+            "user": "$context.identity.user",
+            "requestTime": "$context.requestTime",
+            "httpMethod": "$context.httpMethod",
+            "resourcePath": "$context.resourcePath",
+            "status": "$context.status",
+            "protocol": "$context.protocol",
+            "responseLength": "$context.responseLength",
+            "responseTime": "$context.responseTime",
+            "error": "$context.error.message",
+            "integrationError": "$context.integration.error"
+          }
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+
+  # API Gateway Resources and Methods
+  ActiveWeightResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ParentId: !GetAtt PerformanceAnalyticsAPI.RootResourceId
+      PathPart: 'active-weight'
+
+  ActiveWeightAnalyticsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ResourceId: !Ref ActiveWeightResource
+      HttpMethod: POST
+      AuthorizationType: AWS_IAM  # Enhanced authentication
+      RequestValidatorId: !Ref APIRequestValidator
+      RequestModels:
+        application/json: !Ref AnalyticsRequestModel
+      RequestParameters:
+        method.request.header.Authorization: true
+        method.request.header.Content-Type: true
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 
+          - 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations'
+          - FunctionArn: !GetAtt ActiveWeightAnalyticsFunction.Arn
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+          - StatusCode: 400
+            SelectionPattern: '.*"statusCode": 400.*'
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+          - StatusCode: 500
+            SelectionPattern: '.*"statusCode": 500.*'
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+        RequestTemplates:
+          application/json: |
+            {
+              "body": $input.json('$'),
+              "headers": {
+                #foreach($header in $input.params().header.keySet())
+                "$header": "$util.escapeJavaScript($input.params().header.get($header))"
+                #if($foreach.hasNext),#end
+                #end
+              },
+              "requestContext": {
+                "identity": {
+                  "sourceIp": "$context.identity.sourceIp",
+                  "userAgent": "$context.identity.userAgent"
+                },
+                "requestId": "$context.requestId"
+              }
+            }
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+            method.response.header.Access-Control-Allow-Headers: true
+        - StatusCode: 400
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+        - StatusCode: 500
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Origin: true
+
+  ActiveWeightOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ResourceId: !Ref ActiveWeightResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'POST,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  SyntheticPortfolioResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ParentId: !GetAtt PerformanceAnalyticsAPI.RootResourceId
+      PathPart: 'synthetic-portfolio'
+
+  SyntheticPortfolioMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ResourceId: !Ref SyntheticPortfolioResource
+      HttpMethod: POST
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 
+          - 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations'
+          - FunctionArn: !GetAtt SyntheticPortfolioFunction.Arn
+
+  BehavioralAttributionResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ParentId: !GetAtt PerformanceAnalyticsAPI.RootResourceId
+      PathPart: 'behavioral-attribution'
+
+  BehavioralAttributionMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ResourceId: !Ref BehavioralAttributionResource
+      HttpMethod: POST
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 
+          - 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations'
+          - FunctionArn: !GetAtt BehavioralAttributionFunction.Arn
+
+  AIInsightsResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ParentId: !GetAtt PerformanceAnalyticsAPI.RootResourceId
+      PathPart: 'ai-insights'
+
+  AIInsightsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ResourceId: !Ref AIInsightsResource
+      HttpMethod: POST
+      AuthorizationType: NONE
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 
+          - 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations'
+          - FunctionArn: !GetAtt AIActiveWeightInsightsFunction.Arn
+
+  # Position Pipeline API Resources
+  PositionPipelineResource:
+    Type: AWS::ApiGateway::Resource
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ParentId: !GetAtt PerformanceAnalyticsAPI.RootResourceId
+      PathPart: 'position-pipeline'
+
+  PositionPipelineMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ResourceId: !Ref PositionPipelineResource
+      HttpMethod: POST
+      AuthorizationType: NONE
+      RequestValidatorId: !Ref APIRequestValidator
+      Integration:
+        Type: AWS_PROXY
+        IntegrationHttpMethod: POST
+        Uri: !Sub 
+          - 'arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${FunctionArn}/invocations'
+          - FunctionArn: !GetAtt PositionPipelineFunction.Arn
+
+  PositionPipelineOptionsMethod:
+    Type: AWS::ApiGateway::Method
+    Properties:
+      RestApiId: !Ref PerformanceAnalyticsAPI
+      ResourceId: !Ref PositionPipelineResource
+      HttpMethod: OPTIONS
+      AuthorizationType: NONE
+      Integration:
+        Type: MOCK
+        IntegrationResponses:
+          - StatusCode: 200
+            ResponseParameters:
+              method.response.header.Access-Control-Allow-Headers: "'Content-Type,X-Amz-Date,Authorization,X-Api-Key,X-Amz-Security-Token'"
+              method.response.header.Access-Control-Allow-Methods: "'POST,OPTIONS'"
+              method.response.header.Access-Control-Allow-Origin: "'*'"
+        RequestTemplates:
+          application/json: '{"statusCode": 200}'
+      MethodResponses:
+        - StatusCode: 200
+          ResponseParameters:
+            method.response.header.Access-Control-Allow-Headers: true
+            method.response.header.Access-Control-Allow-Methods: true
+            method.response.header.Access-Control-Allow-Origin: true
+
+  # Lambda Permissions for API Gateway
+  ActiveWeightLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt ActiveWeightAnalyticsFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub '${PerformanceAnalyticsAPI}/*/POST/active-weight'
+
+  SyntheticPortfolioLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt SyntheticPortfolioFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub '${PerformanceAnalyticsAPI}/*/POST/synthetic-portfolio'
+
+  BehavioralAttributionLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt BehavioralAttributionFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub '${PerformanceAnalyticsAPI}/*/POST/behavioral-attribution'
+
+  AIInsightsLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt AIActiveWeightInsightsFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub '${PerformanceAnalyticsAPI}/*/POST/ai-insights'
+
+  PositionPipelineLambdaPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt PositionPipelineFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: apigateway.amazonaws.com
+      SourceArn: !Sub '${PerformanceAnalyticsAPI}/*/POST/position-pipeline'
+
+  # Enhanced CloudWatch Log Groups with monitoring
+  ActiveWeightLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${ActiveWeightAnalyticsFunction}'
+      RetentionInDays: 30
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  SyntheticPortfolioLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${SyntheticPortfolioFunction}'
+      RetentionInDays: 30
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  BehavioralAttributionLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${BehavioralAttributionFunction}'
+      RetentionInDays: 30
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  AIInsightsLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${AIActiveWeightInsightsFunction}'
+      RetentionInDays: 30
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  PositionPipelineLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/lambda/${PositionPipelineFunction}'
+      RetentionInDays: 30
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # API Gateway Access Log Group
+  APIGatewayLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub '/aws/apigateway/${ProjectName}-${Environment}-performance-analytics-api'
+      RetentionInDays: 30
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+
+
+  # CloudWatch Alarms for monitoring
+  ActiveWeightErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ProjectName}-${Environment}-active-weight-errors'
+      AlarmDescription: 'Monitor errors in Active Weight Analytics Lambda'
+      MetricName: Errors
+      Namespace: AWS/Lambda
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 2
+      Threshold: 5
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ActiveWeightAnalyticsFunction
+      TreatMissingData: notBreaching
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  ActiveWeightDurationAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: !Sub '${ProjectName}-${Environment}-active-weight-duration'
+      AlarmDescription: 'Monitor duration of Active Weight Analytics Lambda'
+      MetricName: Duration
+      Namespace: AWS/Lambda
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 240000  # 4 minutes (240 seconds in milliseconds)
+      ComparisonOperator: GreaterThanThreshold
+      Dimensions:
+        - Name: FunctionName
+          Value: !Ref ActiveWeightAnalyticsFunction
+      TreatMissingData: notBreaching
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # API Gateway CloudWatch Role
+  APIGatewayCloudWatchRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: apigateway.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+
+  # API Gateway Account configuration for CloudWatch
+  APIGatewayAccount:
+    Type: AWS::ApiGateway::Account
+    Properties:
+      CloudWatchRoleArn: !GetAtt APIGatewayCloudWatchRole.Arn
+
+Outputs:
+  APIGatewayURL:
+    Description: 'API Gateway endpoint URL'
+    Value: !Sub 'https://${PerformanceAnalyticsAPI}.execute-api.${AWS::Region}.amazonaws.com/${APIStage}'
+    Export:
+      Name: !Sub '${AWS::StackName}-APIGatewayURL'
+
+  ActiveWeightAnalyticsFunctionArn:
+    Description: 'Active Weight Analytics Lambda Function ARN'
+    Value: !GetAtt ActiveWeightAnalyticsFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-ActiveWeightAnalyticsFunctionArn'
+
+  SyntheticPortfolioFunctionArn:
+    Description: 'Synthetic Portfolio Lambda Function ARN'
+    Value: !GetAtt SyntheticPortfolioFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-SyntheticPortfolioFunctionArn'
+
+  BehavioralAttributionFunctionArn:
+    Description: 'Behavioral Attribution Lambda Function ARN'
+    Value: !GetAtt BehavioralAttributionFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-BehavioralAttributionFunctionArn'
+
+  AIActiveWeightInsightsFunctionArn:
+    Description: 'AI Active Weight Insights Lambda Function ARN'
+    Value: !GetAtt AIActiveWeightInsightsFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-AIActiveWeightInsightsFunctionArn'
+
+  PositionPipelineFunctionArn:
+    Description: 'Position Pipeline Lambda Function ARN'
+    Value: !GetAtt PositionPipelineFunction.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-PositionPipelineFunctionArn'

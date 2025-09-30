@@ -1,0 +1,186 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: 'DynamoDB tables for position tracking pipeline'
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues: [dev, staging, prod]
+    Description: Environment name for resource naming
+
+  ProjectName:
+    Type: String
+    Default: llm-investing-coach
+    Description: Project name for resource naming
+
+Resources:
+  # Transaction Table - stores all transactions
+  TransactionTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-${Environment}-transaction'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: user_id
+          AttributeType: S
+        - AttributeName: ticker_timestamp
+          AttributeType: S
+        - AttributeName: portfolio_id
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: S
+        - AttributeName: ticker
+          AttributeType: S
+      KeySchema:
+        - AttributeName: user_id
+          KeyType: HASH
+        - AttributeName: ticker_timestamp
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: PortfolioTimeIndex
+          KeySchema:
+            - AttributeName: portfolio_id
+              KeyType: HASH
+            - AttributeName: timestamp
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: TickerTimeIndex
+          KeySchema:
+            - AttributeName: ticker
+              KeyType: HASH
+            - AttributeName: timestamp
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Component
+          Value: position-tracking
+
+  # Position Snapshot Table - stores daily position snapshots with complete Position model data
+  # 
+  # Stored Attributes (DynamoDB is schemaless for non-key attributes):
+  # Key Attributes:
+  #   - portfolio_id (HASH): Portfolio identifier
+  #   - trading_date_ticker (RANGE): Composite key "YYYY-MM-DD#TICKER"
+  #   - trading_date: Trading date for GSI
+  #   - ticker: Stock ticker for GSI
+  #
+  # Position Data Attributes:
+  #   - shares: Number of shares held
+  #   - avg_cost: Average cost per share
+  #   - total_invested: Total amount invested
+  #   - current_price: Current market price per share
+  #   - market_value: Current market value (shares * current_price)
+  #
+  # Temporal Tracking:
+  #   - last_holding_date: Last date position had shares > 0 (nullable)
+  #
+  # Gain/Loss Tracking:
+  #   - realized_gains: Realized gains (non-negative)
+  #   - realized_losses: Realized losses (non-negative)  
+  #   - unrealized_gains: Unrealized gains (non-negative)
+  #   - unrealized_losses: Unrealized losses (non-negative)
+  #   - realized_gain_loss: Net realized P/L (computed property)
+  #   - unrealized_gain_loss: Net unrealized P/L (computed property)
+  #
+  # Performance Metrics:
+  #   - daily_return: Daily return percentage
+  #   - cumulative_return: Cumulative return percentage
+  #
+  # Active Weight Analytics (Institutional-Grade):
+  #   - portfolio_weight: Weight in portfolio (0.0-1.0)
+  #   - benchmark_weight: Weight in benchmark (0.0-1.0)
+  #   - active_weight: Active weight vs benchmark (computed property)
+  #   - active_return_contribution: Contribution to active return
+  #   - active_risk_contribution: Contribution to active risk
+
+  #   - is_overweight: Boolean flag for overweight positions
+  #   - is_underweight: Boolean flag for underweight positions
+  #
+  # Metadata:
+  #   - created_at: Record creation timestamp
+  #   - updated_at: Record update timestamp
+  #
+  PositionSnapshotTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${ProjectName}-${Environment}-position-snapshots'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: portfolio_id
+          AttributeType: S
+        - AttributeName: trading_date_ticker
+          AttributeType: S
+        - AttributeName: trading_date
+          AttributeType: S
+        - AttributeName: ticker
+          AttributeType: S
+      KeySchema:
+        - AttributeName: portfolio_id
+          KeyType: HASH
+        - AttributeName: trading_date_ticker
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: TickerDateIndex
+          KeySchema:
+            - AttributeName: ticker
+              KeyType: HASH
+            - AttributeName: trading_date
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: DateIndex
+          KeySchema:
+            - AttributeName: trading_date
+              KeyType: HASH
+          Projection:
+            ProjectionType: KEYS_ONLY
+      StreamSpecification:
+        StreamViewType: NEW_AND_OLD_IMAGES
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Component
+          Value: position-tracking
+
+Outputs:
+  TransactionTable:
+    Description: 'Transaction Table Name'
+    Value: !Ref TransactionTable
+    Export:
+      Name: !Sub '${AWS::StackName}-TransactionTable'
+
+  TransactionTableArn:
+    Description: 'Transaction Table ARN'
+    Value: !GetAtt TransactionTable.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-TransactionTableArn'
+
+  PositionSnapshotTable:
+    Description: 'Position Snapshot Table Name'
+    Value: !Ref PositionSnapshotTable
+    Export:
+      Name: !Sub '${AWS::StackName}-PositionSnapshotTable'
+
+  PositionSnapshotTableArn:
+    Description: 'Position Snapshot Table ARN'
+    Value: !GetAtt PositionSnapshotTable.Arn
+    Export:
+      Name: !Sub '${AWS::StackName}-PositionSnapshotTableArn'
